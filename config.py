@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     # When True, the generated title is logged but Strava is NOT updated.
     dry_run: bool = False
 
+    # Your recent 10K time (e.g. "1:00:54" or "58:30"). Used to judge what counts as
+    # an easy / moderate / fast run for YOU. Leave blank for generic pace cut-offs.
+    runner_10k_time: str = ""
+    # Optional explicit pace boundaries in M:SS per km. Override the 10K-based defaults.
+    # Easy runs are from easy_pace_from up to recovery_pace_from; slower = Recovery.
+    easy_pace_from: str = ""
+    recovery_pace_from: str = ""
+
     # SQLite database file path. Override via DB_PATH env var in Docker.
     db_path: str = "run_captioner.db"
 

@@ -2,7 +2,7 @@
 run-captioner — FastAPI webhook server.
 
 Listens for Strava webhook events, fetches new run activities,
-generates a title with OpenAI, and writes it back to Strava.
+analyses the run, generates a title with OpenAI, and writes title + description back to Strava.
 """
 
 import logging
@@ -19,7 +19,7 @@ from database import (
     is_activity_processed,
     mark_activity_processed,
 )
-from openai_client import generate_title
+from openai_client import generate_caption
 from strava_client import StravaClient
 
 logging.basicConfig(
@@ -127,7 +127,7 @@ async def process_activity(activity_id: int) -> None:
       1. Dedup check
       2. Fetch from Strava (with initial wait + retries)
       3. Check sport type and current title
-      4. Generate title with OpenAI
+      4. Analyse the run and generate title + description
       5. Update Strava (or log if DRY_RUN)
       6. Mark as processed
     """
@@ -171,7 +171,13 @@ async def process_activity(activity_id: int) -> None:
 
         # ── 4. Generate title ─────────────────────────────────────────────────
         recent_stats = await get_recent_activity_stats()
-        new_title = await generate_title(activity, recent_stats)
+        activity["streams"] = await _strava.fetch_streams(activity_id)
+        caption = await generate_caption(activity, recent_stats)
+        new_title = caption.title
+        # Never overwrite a description the athlete wrote themselves.
+        new_description = (
+            None if (activity.get("description") or "").strip() else caption.description
+        )
 
         logger.info(
             "Activity %d  old=%r  new=%r  dry_run=%s",
@@ -181,10 +187,11 @@ async def process_activity(activity_id: int) -> None:
         # ── 5. Update Strava (or dry-run) ─────────────────────────────────────
         if settings.dry_run:
             logger.info(
-                "[DRY RUN] Would rename activity %d to: %s", activity_id, new_title
+                "[DRY RUN] Would update activity %d\n  title: %s\n  description:\n%s",
+                activity_id, new_title, new_description or "(unchanged)",
             )
         else:
-            success = await _strava.update_activity_name(activity_id, new_title)
+            success = await _strava.update_activity(activity_id, new_title, new_description)
             if not success:
                 logger.error(
                     "Failed to update activity %d on Strava; "

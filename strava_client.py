@@ -183,15 +183,57 @@ class StravaClient:
         )
         return None
 
-    async def update_activity_name(self, activity_id: int, name: str) -> bool:
-        """Rename an activity on Strava. Returns True on success."""
+    async def fetch_streams(self, activity_id: int) -> Optional[dict]:
+        """
+        Fetch the time/distance/altitude/heart-rate/moving streams (the data
+        behind Strava's pace graph). One attempt; returns None if unavailable
+        (e.g. manual activities), in which case analysis falls back to splits.
+        GPS coordinates (latlng) are deliberately never requested.
+        """
+        try:
+            headers = await self._auth_headers()
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.get(
+                    f"{self._settings.strava_base_url}/activities/{activity_id}/streams",
+                    headers=headers,
+                    params={
+                        "keys": "time,distance,altitude,heartrate,moving",
+                        "key_by_type": "true",
+                    },
+                )
+            self._log_rate_limit(resp)
+            if resp.status_code in (404, 429):
+                logger.info(
+                    "No streams for activity %d (HTTP %d); using splits",
+                    activity_id, resp.status_code,
+                )
+                return None
+            resp.raise_for_status()
+            data = resp.json()
+            return data if isinstance(data, dict) else None
+        except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "HTTP %d fetching streams for activity %d; using splits",
+                exc.response.status_code, activity_id,
+            )
+        except httpx.RequestError as exc:
+            logger.warning("Request error fetching streams for %d: %s", activity_id, exc)
+        return None
+
+    async def update_activity(
+        self, activity_id: int, name: str, description: Optional[str] = None
+    ) -> bool:
+        """Set an activity's name (and optionally description). Returns True on success."""
+        payload: dict[str, str] = {"name": name}
+        if description:
+            payload["description"] = description
         try:
             headers = await self._auth_headers()
             async with httpx.AsyncClient(timeout=30.0) as client:
                 resp = await client.put(
                     f"{self._settings.strava_base_url}/activities/{activity_id}",
                     headers=headers,
-                    json={"name": name},
+                    json=payload,
                 )
 
             if resp.status_code == 429:
@@ -202,7 +244,10 @@ class StravaClient:
 
             self._log_rate_limit(resp)
             resp.raise_for_status()
-            logger.info("Renamed activity %d to: %s", activity_id, name)
+            logger.info(
+                "Updated activity %d: name=%s description=%s",
+                activity_id, name, "yes" if description else "no",
+            )
             return True
 
         except httpx.HTTPStatusError as exc:
