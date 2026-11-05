@@ -1,4 +1,4 @@
-# run-titler
+# run-captioner
 
 Automatically renames your Strava runs with short, fun titles using OpenAI.
 
@@ -7,6 +7,8 @@ A FastAPI webhook server receives new-activity events from Strava, waits for GPS
 > **Fair warning:** This automates personal data in a way that technically bends Strava's API agreement. It's a private project with ~3 runs a week, so enforcement risk is low — but build it expecting it might stop working some day.
 
 > **Strava API URL change:** Strava is moving the API base to `api-v3.strava.com` on **January 4, 2027**. When that happens, update `STRAVA_BASE_URL` in your `.env` (or Render config).
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
@@ -19,6 +21,21 @@ A FastAPI webhook server receives new-activity events from Strava, waits for GPS
 5. The new title is written back with `PUT /activities/{id}`
 
 Only activities whose current title is one of Strava's defaults (`"Morning Run"`, `"Afternoon Run"`, etc.) are renamed. Titles you set yourself are never touched.
+
+---
+
+## Project structure
+
+| File | Purpose |
+|---|---|
+| `main.py` | FastAPI app: webhook endpoints and background processing |
+| `strava_client.py` | Strava API calls and token refresh |
+| `openai_client.py` | Builds the run summary and generates the title |
+| `database.py` | SQLite storage for dedup and tokens |
+| `config.py` | Environment variable loading |
+| `setup_oauth.py` | One-time OAuth and webhook registration script |
+| `Dockerfile`, `docker-compose.yml` | Container setup |
+| `HOWTORUN.md` | Short run instructions |
 
 ---
 
@@ -151,7 +168,7 @@ Render's free tier sleeps after 15 minutes of inactivity. Use a paid plan or Rai
 | `OPENAI_MODEL` | | `gpt-4o-mini` | Model name — swap here if you want a different model |
 | `DRY_RUN` | | `false` | `true` = log title only, don't write to Strava |
 | `STRAVA_BASE_URL` | | `https://www.strava.com/api/v3` | Update after Jan 4 2027 |
-| `DB_PATH` | | `run_titler.db` | SQLite path — override in Docker to a volume path |
+| `DB_PATH` | | `run_captioner.db` | SQLite path — override in Docker to a volume path |
 
 ---
 
@@ -191,4 +208,10 @@ Render's free tier sleeps after 15 minutes of inactivity. Use a paid plan or Rai
 - Normal for manual activities with no GPS. The app will give up after 4 attempts
 
 **Database issues**
-- Delete `run_titler.db` and restart. You'll lose dedup history (safe) and tokens (re-run setup)
+- Delete `run_captioner.db` and restart. You'll lose dedup history (safe) and tokens (re-run setup)
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 JPR.

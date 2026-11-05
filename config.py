@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     dry_run: bool = False
 
     # SQLite database file path. Override via DB_PATH env var in Docker.
-    db_path: str = "run_titler.db"
+    db_path: str = "run_captioner.db"
 
 
 @lru_cache

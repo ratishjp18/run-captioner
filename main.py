@@ -1,5 +1,5 @@
 """
-run-titler — FastAPI webhook server.
+run-captioner — FastAPI webhook server.
 
 Listens for Strava webhook events, fetches new run activities,
 generates a title with OpenAI, and writes it back to Strava.
@@ -37,15 +37,15 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
     await init_db()
     settings = get_settings()
     logger.info(
-        "run-titler started  dry_run=%s  athlete_id=%s",
+        "run-captioner started  dry_run=%s  athlete_id=%s",
         settings.dry_run,
         settings.athlete_id,
     )
     yield
-    logger.info("run-titler shutting down")
+    logger.info("run-captioner shutting down")
 
 
-app = FastAPI(title="run-titler", lifespan=lifespan)
+app = FastAPI(title="run-captioner", lifespan=lifespan)
 
 
 # ── Webhook validation (GET) ──────────────────────────────────────────────────

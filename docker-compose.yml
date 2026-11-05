@@ -1,7 +1,7 @@
 version: "3.9"
 
 services:
-  run-titler:
+  run-captioner:
     build: .
     ports:
       - "8000:8000"
@@ -10,9 +10,9 @@ services:
     environment:
       # Override DB_PATH so the database lives on the persistent volume,
       # not inside the container's writable layer (which is lost on redeploy).
-      DB_PATH: /data/run_titler.db
+      DB_PATH: /data/run_captioner.db
     volumes:
-      - titler_data:/data
+      - captioner_data:/data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/health').raise_for_status()"]
@@ -22,5 +22,5 @@ services:
       start_period: 10s
 
 volumes:
-  titler_data:
+  captioner_data:
     driver: local

@@ -125,7 +125,7 @@ def _create_subscription(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Strava OAuth setup and webhook registration for run-titler"
+        description="Strava OAuth setup and webhook registration for run-captioner"
     )
     parser.add_argument(
         "--callback-url",
