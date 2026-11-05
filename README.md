@@ -1,4 +1,4 @@
-# run-titler
+# run-captioner
 
 Automatically renames your Strava runs with short, fun titles using OpenAI.
 
@@ -8,6 +8,8 @@ A FastAPI webhook server receives new-activity events from Strava, waits for GPS
 
 > **Strava API URL change:** Strava is moving the API base to `api-v3.strava.com` on **January 4, 2027**. When that happens, update `STRAVA_BASE_URL` in your `.env` (or Render config).
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 ---
 
 ## How it works
@@ -15,10 +17,61 @@ A FastAPI webhook server receives new-activity events from Strava, waits for GPS
 1. You finish a run; Strava processes the GPS data
 2. Strava POSTs a webhook event to your server
 3. The server waits 30–60 s (Strava needs a moment), then fetches the activity
-4. A compact summary (distance, pace, elevation, time of day) is sent to OpenAI — no GPS coordinates, no HR streams, no name
-5. The new title is written back with `PUT /activities/{id}`
+4. The run is analysed locally from Strava's pace stream (the data behind the pace graph), laps and splits: run type, warm-up / main set / cool-down, pace per segment, elevation and heart rate (if recorded)
+5. A compact summary of that analysis is sent to OpenAI to write the title — no GPS coordinates, no name
+6. The title and a structured description are written back with `PUT /activities/{id}`
 
-Only activities whose current title is one of Strava's defaults (`"Morning Run"`, `"Afternoon Run"`, etc.) are renamed. Titles you set yourself are never touched.
+Only activities whose current title is one of Strava's defaults (`"Morning Run"`, `"Afternoon Run"`, etc.) are renamed. Titles you set yourself are never touched. A description you wrote yourself is never overwritten either.
+
+### Example output
+
+**Tempo run** — title `Tempo Run: 2K WU + 6K Tempo + 2K CD`
+
+```
+Tempo Run • 10 km • 49:40 • 4:58/km avg
+Warm-up: 2 km @ 5:45/km, HR 135
+Tempo: 6 km @ 4:25/km, HR 168
+Cool-down: 2 km @ 5:50/km, HR 145
+Elevation: +60 m
+HR: avg 158, max 177 bpm
+```
+
+**Intervals** — title `Interval Session: 2K WU + 6×800m + 1K CD`
+
+```
+Main set: 6 × 800 m @ 3:53/km avg, HR 170
+  Reps: 3:50 · 3:51 · 3:52 · 3:54 · 3:55 · 3:56
+  Recoveries: 5 × ~400 m @ 6:40/km
+```
+
+**Long run** — title `Long Run: 24K, negative split, fast finish`
+
+```
+1st half: 12 km @ 5:43/km, HR 141
+2nd half: 12 km @ 5:18/km, HR 152  (negative split, 26 s/km faster)
+Fast finish: 6 km @ 5:00/km
+HR drift: +11 bpm from 1st to 2nd half
+```
+
+Run types detected: Interval Session, Tempo Run, Long Run (anything over 10 km, unless it's clearly intervals or a tempo with a cool-down), Progression Run, Hilly Run, Fast / Moderate / Easy / Recovery Run. The last four are judged against your own paces when `RUNNER_10K_TIME` is set (defaults: Fast within 3% of your 10K pace, Easy from 15% slower, Recovery from 40% slower), and you can set exact boundaries with `EASY_PACE_FROM` and `RECOVERY_PACE_FROM`; otherwise generic pace cut-offs are used.
+
+> Works the same whether the run was recorded on a watch or the Strava phone app — it reads what Strava stored. Data priority: laps you pressed on a watch → the pace stream cut into 200 m segments (phone or watch) → automatic 1 km splits. Very short reps (under ~200 m) can still blur. Heart-rate lines only appear if the activity has HR data (watch or chest strap). Pace is not grade-adjusted, so a very hilly route can look less steady than it felt.
+
+---
+
+## Project structure
+
+| File | Purpose |
+|---|---|
+| `main.py` | FastAPI app: webhook endpoints and background processing |
+| `strava_client.py` | Strava API calls and token refresh |
+| `analysis.py` | Detects run type and builds the warm-up / main set / cool-down breakdown from splits and laps |
+| `openai_client.py` | Sends the analysis to OpenAI and returns the title + description |
+| `database.py` | SQLite storage for dedup and tokens |
+| `config.py` | Environment variable loading |
+| `setup_oauth.py` | One-time OAuth and webhook registration script |
+| `Dockerfile`, `docker-compose.yml` | Container setup |
+| `HOWTORUN.md` | Short run instructions |
 
 ---
 
@@ -151,7 +204,9 @@ Render's free tier sleeps after 15 minutes of inactivity. Use a paid plan or Rai
 | `OPENAI_MODEL` | | `gpt-4o-mini` | Model name — swap here if you want a different model |
 | `DRY_RUN` | | `false` | `true` = log title only, don't write to Strava |
 | `STRAVA_BASE_URL` | | `https://www.strava.com/api/v3` | Update after Jan 4 2027 |
-| `DB_PATH` | | `run_titler.db` | SQLite path — override in Docker to a volume path |
+| `RUNNER_10K_TIME` | | blank | Your recent 10K time (`1:00:54`). Makes Easy / Moderate / Fast / Recovery labels relative to your pace |
+| `EASY_PACE_FROM` / `RECOVERY_PACE_FROM` | | blank | Exact pace boundaries as `M:SS` per km (e.g. `7:10` / `8:00`) |
+| `DB_PATH` | | `run_captioner.db` | SQLite path — override in Docker to a volume path |
 
 ---
 
@@ -170,6 +225,7 @@ Render's free tier sleeps after 15 minutes of inactivity. Use a paid plan or Rai
 - **Never overwrites custom titles** — only renames if the current title is one of Strava's defaults
 - **Deduplication** — each activity ID is stored in SQLite; the same activity is never processed twice
 - **Update loop prevention** — the webhook handler only acts on `aspect_type == "create"`, not `"update"`, so your own rename doesn't trigger a loop
+- **Privacy** — OpenAI receives per-segment pace, elevation and (if recorded) heart rate, but never GPS coordinates or your name. Strava's `latlng` stream is never requested
 - **Data minimisation** — only activity IDs, basic stats, and tokens are stored; records older than 7 days are deleted automatically
 - **Secrets** — never logged, never committed (`.env` and `*.db` are in `.gitignore`)
 
@@ -191,4 +247,10 @@ Render's free tier sleeps after 15 minutes of inactivity. Use a paid plan or Rai
 - Normal for manual activities with no GPS. The app will give up after 4 attempts
 
 **Database issues**
-- Delete `run_titler.db` and restart. You'll lose dedup history (safe) and tokens (re-run setup)
+- Delete `run_captioner.db` and restart. You'll lose dedup history (safe) and tokens (re-run setup)
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 JPR.

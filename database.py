@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 # Allow the path to be overridden by an environment variable so Docker
 # can store the file on a mounted volume.
-DB_PATH = os.getenv("DB_PATH", "run_titler.db")
+DB_PATH = os.getenv("DB_PATH", "run_captioner.db")
 
 
 async def init_db() -> None:
